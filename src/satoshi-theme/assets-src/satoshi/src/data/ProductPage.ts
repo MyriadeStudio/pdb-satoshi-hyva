@@ -91,6 +91,7 @@ export type ProductPageType = {
   findSimpleIndex(): void;
   calculateSimpleIndexForPartialSelection(selectedValues: string[]): string;
   sortImagesByPosition(images: Record<string, any>[]): Record<string, any>[];
+  preloadVariantImages(): void;
 };
 
 type OptionConfig = {
@@ -873,10 +874,13 @@ export const ProductPage = () =>
         Object.keys(this.optionConfig!.attributes).length
       );
     },
+    /*
+     * Une déclinaison sans photo (absente de optionConfig.images) remet les photos du produit parent,
+     * comme une sélection vide ; sinon la galerie garderait celles de la déclinaison choisie avant.
+     */
     updateGallery() {
-      if (this.productIndex) {
-        const images = this.optionConfig!.images[this.productIndex];
-        images &&
+      const images = this.productIndex && this.optionConfig!.images[this.productIndex];
+      if (images) {
         window.dispatchEvent(
           new CustomEvent("update-gallery", {
             detail: {
@@ -892,6 +896,17 @@ export const ProductPage = () =>
           }
         }));
       }
+    },
+    /* Fait précharger par la galerie les photos des déclinaisons (Gallery.ts, preloadImages). */
+    preloadVariantImages() {
+      window.dispatchEvent(new CustomEvent("preload-gallery", {
+        detail: {
+          productId: this.productId,
+          variants: Object.values<Record<string, any>[]>(this.optionConfig?.images || {}).map(
+            (images) => this.sortImagesByPosition(images),
+          ),
+        },
+      }));
     },
     sortImagesByPosition(images) {
       return images.sort((x, y) => {

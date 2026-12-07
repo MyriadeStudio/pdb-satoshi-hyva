@@ -11,6 +11,15 @@ declare(strict_types=1);
  * et non le libellé générique de l'attribut (« Variation », « Couleur ») ; quand le libellé du produit est
  * vide, on garde le libellé de l'attribut (même repli que le plugin Pdb_Catalog du jsonConfig). La mise en
  * minuscules passe par mb_strtolower pour les libellés accentués (« Épaisseur »).
+ *
+ * Les configurations JSON passées à initAttributes sont échappées par htmlspecialchars, qui suffit dans
+ * un attribut entre guillemets et réencode aussi les entités déjà présentes dans les données (sans quoi
+ * le navigateur les décoderait et casserait le JSON). $escaper->escapeHtmlAttr() n'est pas utilisé : il
+ * traite le texte caractère par caractère et coûte environ 200 ms pour 50 Ko de configuration ; sa
+ * variante avec false ne réencode pas les entités déjà présentes.
+ *
+ * Le survol ou le focus du bloc fait précharger par la galerie les photos des déclinaisons
+ * (preloadVariantImages de ProductPage.ts) : la photo change ensuite sans attendre de téléchargement.
  */
 
 use Hyva\Theme\Model\ViewModelRegistry;
@@ -48,7 +57,9 @@ $isPopup = $block->getData('is_popup');
 ?>
 <?php if (count($attributes)): ?>
     <div class="md:mb-7 min-h-[152px]"
-         x-init="initAttributes(<?= $escaper->escapeHtmlAttr($block->getJsonSwatchConfig()) ?>, <?= $escaper->escapeHtmlAttr($block->getJsonConfig()) ?>)">
+         x-init="initAttributes(<?= /* @noEscape */ htmlspecialchars($block->getJsonSwatchConfig(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>, <?= /* @noEscape */ htmlspecialchars($block->getJsonConfig(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>)"
+         x-on:pointerenter="preloadVariantImages"
+         x-on:focusin="preloadVariantImages">
         <div class="flex flex-col gap-5">
             <?php $index = 0; ?>
             <?php foreach ($attributes as $i => $attribute): ?>

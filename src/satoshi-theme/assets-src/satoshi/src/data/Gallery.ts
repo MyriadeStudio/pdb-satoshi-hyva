@@ -15,6 +15,42 @@ export type ImageData = {
   videoUrl: string | null;
 };
 
+/*
+ * Réglages du changement de photos (voir showImages et preloadImages).
+ * DESKTOP_VISIBLE_IMAGES : sur ordinateur, la grille de la galerie montre jusqu'à trois photos par
+ * rangée ; quatre couvrent la première rangée et le début de la suivante. Sur mobile, la galerie
+ * montre une photo à la fois.
+ */
+const SWAP_MAX_WAIT_MS = 8000;
+const LOADING_DELAY_MS = 150;
+const DESKTOP_VISIBLE_IMAGES = 4;
+const PRELOAD_MAX_IMAGES = 40;
+
+/*
+ * Images en cours de chargement : un objet Image que plus rien ne référence peut être détruit par le
+ * navigateur avant la fin de son téléchargement.
+ */
+const pendingImages = new Set<HTMLImageElement>();
+
+function loadImage(url: string, priority: "high" | "low"): Promise<unknown> {
+  if (!url) {
+    return Promise.resolve();
+  }
+  const image = new Image();
+  pendingImages.add(image);
+  image.setAttribute("fetchpriority", priority);
+
+  return new Promise((resolve) => {
+    image.onload = image.onerror = resolve;
+    image.src = url;
+  }).finally(() => pendingImages.delete(image));
+}
+
+/* Photos visibles sans défiler. */
+function visibleImages(images: ImageData[]): ImageData[] {
+  return images.slice(0, Alpine.store("main").isMobile ? 1 : DESKTOP_VISIBLE_IMAGES);
+}
+
 export type GalleryType = {
   activeVideoType: string | false;
   initialImages: ImageData[];
@@ -22,6 +58,9 @@ export type GalleryType = {
   appendOnReceiveImages: boolean;
   loopVideo: boolean;
   vimeoPlayer: any;
+  galleryLoading: boolean;
+  galleryRequest: number;
+  variantImagesPreloaded: boolean;
   eventListeners: Record<string, Function>;
 
   activateVideo(position: number): void;
@@ -29,6 +68,8 @@ export type GalleryType = {
   initYoutubeAPI(videoData: VideoData, position: number): void;
   initVimeoVideo(videoData: VideoData, position: number): void;
   receiveImages(images: ImageData[]): void;
+  showImages(images: ImageData[]): void;
+  preloadImages(variants: ImageData[][]): void;
 };
 
 export const Gallery = (
@@ -43,6 +84,9 @@ export const Gallery = (
     appendOnReceiveImages,
     loopVideo,
     vimeoPlayer: null,
+    galleryLoading: false,
+    galleryRequest: 0,
+    variantImagesPreloaded: false,
     eventListeners: {
       ["@update-gallery.window"](event: CustomEvent) {
         const { productId, images } = event.detail || {};
@@ -53,7 +97,13 @@ export const Gallery = (
       ["@reset-gallery.window"](event: CustomEvent) {
         const { productId } = event.detail || {};
         if (productId === this.productId) {
-          this.images = this.initialImages;
+          this.showImages(this.initialImages);
+        }
+      },
+      ["@preload-gallery.window"](event: CustomEvent) {
+        const { productId, variants } = event.detail || {};
+        if (productId === this.productId) {
+          this.preloadImages(variants);
         }
       },
     },
@@ -211,12 +261,66 @@ export const Gallery = (
         );
 
         if (newImages.length) {
-          this.images = [...newImages, ...this.initialImages];
+          this.showImages([...newImages, ...this.initialImages]);
         } else {
-          this.images = this.initialImages;
+          this.showImages(this.initialImages);
         }
       } else {
-        this.images = images;
+        this.showImages(images);
       }
+    },
+
+    /*
+     * La galerie garde ses balises img et ne change que leur adresse : tant que la nouvelle photo n'est
+     * pas téléchargée, le navigateur continue d'afficher l'ancienne, et la galerie montrerait un mélange
+     * des deux déclinaisons pendant parfois plusieurs secondes. Les photos visibles sont donc chargées
+     * avant le changement, pendant au plus SWAP_MAX_WAIT_MS (au-delà, une requête bloquée ne doit pas
+     * figer la galerie). Pendant l'attente, galleryLoading affiche une roue sur la photo principale
+     * (Magento_Catalog::product/view/gallery-loading.phtml), seulement au-delà de LOADING_DELAY_MS pour
+     * qu'elle ne clignote pas quand les photos sont déjà en cache. Seule la dernière demande compte
+     * (galleryRequest) : le visiteur peut enchaîner plusieurs choix, depuis le formulaire de la page ou
+     * depuis le panneau d'options mobile, avant que les photos du premier soient arrivées.
+     */
+    showImages(images: ImageData[]) {
+      const request = ++this.galleryRequest;
+      const loadingTimer = setTimeout(() => {
+        if (request === this.galleryRequest) {
+          this.galleryLoading = true;
+        }
+      }, LOADING_DELAY_MS);
+      const loads = visibleImages(images).map((image) => loadImage(image.img, "high"));
+      const maxWait = new Promise((resolve) => setTimeout(resolve, SWAP_MAX_WAIT_MS));
+
+      Promise.race([Promise.all(loads), maxWait]).then(() => {
+        clearTimeout(loadingTimer);
+        if (request === this.galleryRequest) {
+          this.images = images;
+          this.galleryLoading = false;
+        }
+      });
+    },
+
+    /*
+     * Appelé quand le visiteur approche du choix de déclinaison (survol ou focus du bloc d'options, qui
+     * envoie l'événement preload-gallery avec les photos de chaque déclinaison) : les photos sont dans le
+     * cache du navigateur avant qu'il choisisse, et la galerie change aussitôt. Une seule fois par galerie,
+     * en priorité basse pour ne pas retarder les photos d'un choix fait entre-temps, et rien quand le
+     * visiteur a demandé à économiser ses données. Les photos sont prises rang par rang (la première de
+     * chaque déclinaison, puis la deuxième, etc.) : la limite PRELOAD_MAX_IMAGES écarte ainsi des photos
+     * secondaires, pas des déclinaisons entières. Le nom diffère de preloadVariantImages des blocs
+     * d'options : ceux-ci sont rendus à l'intérieur du composant Gallery, et avec le même nom leur
+     * x-on:pointerenter appellerait cette méthode-ci avec l'événement souris.
+     */
+    preloadImages(variants: ImageData[][]) {
+      if (this.variantImagesPreloaded || (navigator as any).connection?.saveData) {
+        return;
+      }
+      this.variantImagesPreloaded = true;
+      const visible = variants.map((images) => visibleImages(images));
+      const urls = new Set<string>();
+      for (let rank = 0; rank < DESKTOP_VISIBLE_IMAGES; rank++) {
+        visible.forEach((images) => images[rank]?.img && urls.add(images[rank].img));
+      }
+      Array.from(urls).slice(0, PRELOAD_MAX_IMAGES).forEach((url) => loadImage(url, "low"));
     },
   };

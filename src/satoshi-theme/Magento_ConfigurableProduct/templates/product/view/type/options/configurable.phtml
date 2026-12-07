@@ -35,8 +35,8 @@ declare(strict_types=1);
  *    insère (layout catalog_product_view_type_configurable.xml de ce thème).
  *
  * 4. Les photos des déclinaisons sont préchargées dès que le visiteur survole le bloc d'options ou y
- *    place le focus (preloadVariantImages, dans js/configurable-options.phtml) : la galerie change ensuite
- *    sans attendre de téléchargement.
+ *    place le focus (preloadVariantImages, dans js/configurable-options.phtml, qui passe la main à la
+ *    galerie) : la galerie change ensuite sans attendre de téléchargement.
  */
 
 use Hyva\Theme\ViewModel\HyvaCsp;

@@ -34,55 +34,6 @@ $currentProduct = $viewModels->require(CurrentProduct::class);
             }
         }
 
-        <?php /* Réglages du changement d'image de la galerie (voir updateGallery et preloadVariantImages).
-                 Ils sont déclarés dans la fonction et non au premier niveau du script : Satoshi rejoue ce script à
-                 chaque fiche affichée sans rechargement, et une constante de premier niveau redéclarée lèverait
-                 une erreur. GALLERY_DESKTOP_VISIBLE_IMAGES : sur ordinateur, la grille de la galerie montre jusqu'à
-                 trois photos par rangée ; quatre couvrent la première rangée et le début de la suivante. */ ?>
-        const GALLERY_SWAP_MAX_WAIT_MS = 8000;
-        const GALLERY_LOADING_DELAY_MS = 150;
-        const GALLERY_DESKTOP_VISIBLE_IMAGES = 4;
-        const PRELOAD_MAX_IMAGES = 40;
-        <?php /* Numéro du dernier changement d'image demandé, par produit. Il est partagé par tous les composants
-                 d'un même produit, car la fiche contient deux formulaires d'options (celui de la page, masqué sur
-                 mobile, et celui du panneau d'options mobile) : seul le dernier choix fait dans l'un ou l'autre
-                 doit atteindre la galerie. */ ?>
-        const galleryRequests = window.configurableGalleryRequests ??= {};
-        let variantImagesPreloaded = false;
-        <?php /* Les images en cours de chargement sont gardées ici : un objet Image que plus rien ne référence peut
-                 être détruit par le navigateur avant la fin de son téléchargement. */ ?>
-        const pendingImages = new Set();
-
-        function loadImage(url, priority) {
-            if (!url) {
-                return Promise.resolve();
-            }
-            const image = new Image();
-            pendingImages.add(image);
-            image.fetchPriority = priority;
-
-            return new Promise(resolve => {
-                image.onload = image.onerror = resolve;
-                image.src = url;
-            }).finally(() => pendingImages.delete(image));
-        }
-
-        <?php /* Photos visibles sans défiler : une à la fois sur mobile, les premières de la grille sur ordinateur. */ ?>
-        function visibleImages(images) {
-            return images.slice(0, Alpine.store('main').isMobile ? 1 : GALLERY_DESKTOP_VISIBLE_IMAGES);
-        }
-
-        function whenImagesReady(images) {
-            const loads = images.map(image => loadImage(image.img, 'high'));
-            const maxWait = new Promise(resolve => setTimeout(resolve, GALLERY_SWAP_MAX_WAIT_MS));
-
-            return Promise.race([Promise.all(loads), maxWait]);
-        }
-
-        function setGalleryLoading(loading) {
-            window.dispatchEvent(new CustomEvent("gallery-loading", { detail: { loading, productId: Number(productId) } }));
-        }
-
         return {
             optionConfig,
             productId,
@@ -353,7 +304,7 @@ $currentProduct = $viewModels->require(CurrentProduct::class);
                 );
             },
             updateGallery () {
-                <?php /* Copie du script Hyvä 1.5.2, avec trois différences. À resynchroniser à chaque montée de version
+                <?php /* Copie du script Hyvä 1.5.2, avec deux différences. À resynchroniser à chaque montée de version
                          de Hyvä.
                          1. La galerie Satoshi attend { images, productId } dans les événements update-gallery et
                             reset-gallery (productId nombre, comparé à celui de la page), alors que Hyvä envoie le
@@ -361,59 +312,25 @@ $currentProduct = $viewModels->require(CurrentProduct::class);
                          2. Une déclinaison sans photo (absente de optionConfig.images) remet les photos du produit
                             parent, comme une sélection vide ; sinon la galerie garderait celles de la déclinaison
                             choisie juste avant.
-                         3. La galerie Satoshi garde ses balises img et ne change que leur adresse : tant que la photo
-                            de la déclinaison n'est pas téléchargée, le navigateur continue d'afficher l'ancienne, et la
-                            galerie montre un mélange des deux produits pendant parfois plusieurs secondes. Les photos
-                            visibles de la déclinaison (visibleImages) sont donc chargées avant l'envoi de l'événement,
-                            pendant au plus GALLERY_SWAP_MAX_WAIT_MS (au-delà, une requête bloquée ne doit pas figer la
-                            galerie). Pendant cette attente, l'événement gallery-loading affiche un indicateur sur la
-                            photo principale (Magento_Catalog::product/view/gallery-loading.phtml), seulement si l'attente
-                            dépasse GALLERY_LOADING_DELAY_MS, pour qu'il ne clignote pas quand la photo est déjà en cache.
-                            Seul le dernier choix du visiteur compte : chaque appel prend un numéro (galleryRequests),
-                            et un appel dépassé par un choix plus récent n'agit plus ni sur la galerie ni sur
-                            l'indicateur. */ ?>
-                const request = galleryRequests[productId] = (galleryRequests[productId] || 0) + 1;
-                const isLatest = () => request === galleryRequests[productId];
-
+                         L'attente des photos avant le changement et la roue de chargement sont gérées par la galerie
+                         (assets-src/satoshi/src/data/Gallery.ts, showImages). */ ?>
                 const images = this.productIndex && this.optionConfig.images[this.productIndex];
-                if (!images) {
-                    setGalleryLoading(false);
-                    window.dispatchEvent(new CustomEvent("reset-gallery", { detail: { productId: Number(productId) } }));
-                    return;
-                }
-                const sortedImages = this.sortImagesByPosition(images);
-                const loadingTimer = setTimeout(() => isLatest() && setGalleryLoading(true), GALLERY_LOADING_DELAY_MS);
-                whenImagesReady(visibleImages(sortedImages)).then(() => {
-                    clearTimeout(loadingTimer);
-                    if (!isLatest()) {
-                        return;
-                    }
+                if (images) {
                     window.dispatchEvent(new CustomEvent(
                         "update-gallery",
-                        { detail: { images: sortedImages, productId: Number(productId) } }
+                        { detail: { images: this.sortImagesByPosition(images), productId: Number(this.productId) } }
                     ));
-                    setGalleryLoading(false);
-                });
+                } else {
+                    window.dispatchEvent(new CustomEvent("reset-gallery", { detail: { productId: Number(this.productId) } }));
+                }
             },
             preloadVariantImages() {
-                <?php /* Appelé dès que le visiteur approche du choix de déclinaison (survol ou focus du bloc
-                         d'options ; un toucher déclenche aussi le survol) : les photos des déclinaisons sont dans le
-                         cache du navigateur avant qu'il ait choisi, et la galerie change aussitôt. Une seule fois par
-                         composant, en priorité basse pour ne pas retarder la photo d'une déclinaison choisie entre-temps,
-                         et rien quand le visiteur a demandé à économiser ses données. Les photos sont prises rang par
-                         rang (la première de chaque déclinaison, puis la deuxième, etc.) : la limite PRELOAD_MAX_IMAGES
-                         écarte ainsi les photos secondaires, pas des déclinaisons entières. */ ?>
-                if (variantImagesPreloaded || navigator.connection?.saveData) {
-                    return;
-                }
-                variantImagesPreloaded = true;
-                const variants = Object.values(this.optionConfig.images || {})
-                    .map(images => visibleImages(this.sortImagesByPosition(images)));
-                const urls = new Set();
-                for (let rank = 0; rank < GALLERY_DESKTOP_VISIBLE_IMAGES; rank++) {
-                    variants.forEach(images => images[rank]?.img && urls.add(images[rank].img));
-                }
-                Array.from(urls).slice(0, PRELOAD_MAX_IMAGES).forEach(url => loadImage(url, 'low'));
+                <?php /* Appelé au survol ou au focus du bloc d'options (configurable.phtml) : la galerie précharge les
+                         photos des déclinaisons (Gallery.ts, preloadImages). */ ?>
+                window.dispatchEvent(new CustomEvent("preload-gallery", { detail: {
+                    productId: Number(this.productId),
+                    variants: Object.values(this.optionConfig.images || {}).map(images => this.sortImagesByPosition(images)),
+                } }));
             },
             sortImagesByPosition(images) {
                 return images.sort((x, y) => {
