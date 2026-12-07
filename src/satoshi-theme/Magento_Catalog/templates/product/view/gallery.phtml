@@ -8,9 +8,11 @@ use Hyva\Theme\ViewModel\HeroiconsSolid;
 use Hyva\Theme\ViewModel\StoreConfig;
 use Magento\Catalog\Block\Product\View\Gallery;
 use Magento\Framework\Escaper;
+use Satoshi\Theme\Block\Template;
 
 /** @var Escaper $escaper */
 /** @var Gallery $block */
+/** @var Template $template */
 /** @var ViewModelRegistry $viewModels */
 
 /** @var StoreConfig $storeConfig */
@@ -117,6 +119,8 @@ $isMobile = $block->getData('is_mobile') ?? false;
                                  class="size-full"></div>
                         </div>
                     </div>
+
+                    <?= $template->render('Magento_Catalog::product/view/gallery-loading.phtml') ?>
                 </div>
             </template>
             <template x-if="index !== 0">

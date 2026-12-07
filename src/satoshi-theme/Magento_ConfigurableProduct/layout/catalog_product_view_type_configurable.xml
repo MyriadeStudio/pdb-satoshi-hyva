@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!--
+    Satoshi peut afficher une fiche produit sans recharger la page : aperçu ouvert depuis une liste de
+    produits sur ordinateur, navigation depuis une liste sur mobile. Il télécharge alors la fiche et n'insère
+    dans la page en cours que la zone de contenu principale (bloc preview.content, voir
+    Magento_Theme/layout/default.xml de ce thème) ; tout ce qui est rendu ailleurs, comme le conteneur
+    before.body.end, est ignoré.
+
+    Hyvä déclare dans before.body.end le script qui définit initConfigurableOptions(), dont dépend le menu
+    déroulant des produits configurables (Magento_ConfigurableProduct::product/view/type/options/configurable.phtml).
+    Laissé là, ce script manque dès que la fiche est affichée sans rechargement depuis une page qui ne l'a pas :
+    les options du menu s'affichent vides et l'image ne suit plus la déclinaison choisie. Le bloc est donc
+    placé à la fin du conteneur content, qui fait partie de la zone insérée.
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <body>
+        <move element="product.info.options.configurable.js" destination="content" after="-"/>
+    </body>
+</page>

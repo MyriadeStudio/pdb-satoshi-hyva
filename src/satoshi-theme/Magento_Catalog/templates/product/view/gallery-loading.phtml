@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Indicateur de chargement posé sur la photo principale de la fiche produit (galerie ordinateur et photo
+ * principale mobile, voir gallery.phtml et product-details.phtml), à inclure dans un conteneur positionné.
+ *
+ * Quand le visiteur choisit une déclinaison d'un produit configurable, la galerie attend que la photo de la
+ * déclinaison soit téléchargée avant de la montrer (Magento_ConfigurableProduct::product/view/type/options/js/configurable-options.phtml,
+ * méthode updateGallery). Pendant cette attente, l'événement window gallery-loading
+ * ({ loading, productId }) affiche une roue de chargement, pour que le visiteur sache que la photo va changer.
+ * Le productId de l'événement est comparé à celui de la fiche : la page de liste derrière l'aperçu peut
+ * elle-même être une fiche produit, qui ne doit pas réagir.
+ *
+ * Le conteneur reste dans la page et laisse passer les clics (zoom de la photo) ; seule la pastille
+ * apparaît et disparaît. Le texte pour les lecteurs d'écran est placé dans une zone role="status" toujours
+ * présente, condition pour que son changement soit annoncé.
+ */
+
+use Magento\Framework\Escaper;
+
+/** @var Escaper $escaper */
+?>
+<div
+    x-data="{ galleryLoading: false }"
+    x-on:gallery-loading.window="$event.detail.productId === Number(productId) && (galleryLoading = $event.detail.loading)"
+    class="pointer-events-none absolute inset-0 z-20 grid place-items-center"
+>
+    <span
+        x-show="galleryLoading"
+        x-transition.opacity.duration.200ms
+        x-cloak
+        class="rounded-full bg-bg p-3 text-fg shadow"
+        aria-hidden="true"
+    >
+        <?php /* pdb-icon-raw : le svg garde ses attributs (trait sans remplissage) au lieu du style d'icône du thème. */ ?>
+        <svg class="pdb-icon-raw h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity="0.25"/>
+            <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+    </span>
+    <span
+        class="sr-only"
+        role="status"
+        x-text="galleryLoading ? '<?= $escaper->escapeJs(__('Loading…')) ?>' : ''"
+    ></span>
+</div>

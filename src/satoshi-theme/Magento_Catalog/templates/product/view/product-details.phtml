@@ -117,6 +117,7 @@ if ($product) {
                         >
                     </div>
                     <?= $template->setData(['product' => $product, 'class' => 'md:hidden bottom left'])->render('Magento_Catalog::product/list/discount-badge.phtml') ?>
+                    <?= $template->render('Magento_Catalog::product/view/gallery-loading.phtml') ?>
 
                     <template x-if="$store.main.isMobile && images[0].type === 'video'">
                         <div class="contents">

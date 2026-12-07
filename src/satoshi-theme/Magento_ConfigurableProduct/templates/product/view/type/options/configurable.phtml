@@ -8,11 +8,35 @@
 declare(strict_types=1);
 
 /*
- * Copie du gabarit Hyvä (hyva-themes/magento2-default-theme 1.5.2). Seule différence : le libellé de
- * l'axe est celui du produit ($attribute->getLabel(), table catalog_product_super_attribute_label)
- * et non le libellé générique de l'attribut (« Variation ») ; quand le libellé du produit est vide,
- * on garde le libellé de l'attribut (même repli que le plugin Pdb_Catalog du jsonConfig).
+ * Copie du gabarit Hyvä (hyva-themes/magento2-default-theme 1.5.2), avec quatre différences.
  * À resynchroniser à chaque montée de version de Hyvä.
+ *
+ * 1. Le libellé de l'axe est celui du produit ($attribute->getLabel(), table
+ *    catalog_product_super_attribute_label) et non le libellé générique de l'attribut (« Variation ») ;
+ *    quand le libellé du produit est vide, on garde le libellé de l'attribut (même repli que le plugin
+ *    Pdb_Catalog du jsonConfig).
+ *
+ * 2 et 3. Le gabarit fonctionne aussi quand Satoshi affiche la fiche produit sans recharger la page :
+ *    aperçu ouvert depuis une liste de produits sur ordinateur, navigation depuis une liste sur mobile.
+ *    Satoshi télécharge alors la fiche et insère son HTML dans la page en cours avec
+ *    hyva.replaceDomElement(), ce qui impose deux choses (sans elles, le menu déroulant affiche des
+ *    options vides et l'image ne suit pas la déclinaison choisie) :
+ *    - l'événement alpine:init a déjà eu lieu au chargement de la page de liste : le composant
+ *      s'enregistre donc tout de suite quand Alpine est déjà présent, et sur alpine:init sinon ;
+ *    - hyva.activateScripts() retire du HTML inséré toutes les balises script, y compris celles de type
+ *      application/json, pour les rejouer dans le head : la configuration du produit est donc portée par
+ *      l'attribut data-config du composant, et non par une balise script. Elle y est échappée par
+ *      htmlspecialchars, qui suffit dans un attribut entre guillemets et réencode aussi les entités déjà
+ *      présentes dans les données (sans quoi le navigateur les décoderait et casserait le JSON).
+ *      $escaper->escapeHtmlAttr($jsonConfig) n'est pas utilisé : il traite le texte caractère par
+ *      caractère et coûte environ 200 ms pour 50 Ko de configuration ; sa variante avec false ne
+ *      réencode pas les entités déjà présentes.
+ *    Le script qui définit initConfigurableOptions() est placé dans la partie de la page que Satoshi
+ *    insère (layout catalog_product_view_type_configurable.xml de ce thème).
+ *
+ * 4. Les photos des déclinaisons sont préchargées dès que le visiteur survole le bloc d'options ou y
+ *    place le focus (preloadVariantImages, dans js/configurable-options.phtml) : la galerie change ensuite
+ *    sans attendre de téléchargement.
  */
 
 use Hyva\Theme\ViewModel\HyvaCsp;
@@ -31,24 +55,29 @@ $jsonConfig = $block->getJsonConfig();
 <?php if ($product->isSaleable() && count($attributes)): ?>
     <script>
         function initConfigurableDropdownOptions() {
-            const { productId } = this.$root.dataset;
-            const configEl = this.$root.querySelector('script[type="application/json"]');
+            const { productId, config } = this.$root.dataset;
 
-            return initConfigurableOptions(productId, JSON.parse(configEl.textContent));
+            return initConfigurableOptions(productId, JSON.parse(config));
         }
 
-        window.addEventListener('alpine:init', () => {
-            Alpine.data('initConfigurableDropdownOptions', initConfigurableDropdownOptions)
-        }, { once: true });
+        if (window.Alpine) {
+            Alpine.data('initConfigurableDropdownOptions', initConfigurableDropdownOptions);
+        } else {
+            window.addEventListener('alpine:init', () => {
+                Alpine.data('initConfigurableDropdownOptions', initConfigurableDropdownOptions)
+            }, { once: true });
+        }
     </script>
     <?php $hyvaCsp->registerInlineScript() ?>
 
     <div
         x-data="initConfigurableDropdownOptions"
         data-product-id="<?= (int) $productId ?>"
+        data-config="<?= /* @noEscape */ htmlspecialchars($jsonConfig, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+        x-on:pointerenter="preloadVariantImages"
+        x-on:focusin="preloadVariantImages"
         class="mb-6"
     >
-        <script type="application/json"><?= /* @noEscape */ str_replace('</script>', '<\/script>', $jsonConfig) ?></script>
 
         <?php foreach ($attributes as $attribute): ?>
             <?php
