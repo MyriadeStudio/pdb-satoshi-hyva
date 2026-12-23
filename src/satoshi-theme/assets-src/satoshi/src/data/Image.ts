@@ -66,6 +66,8 @@ export const ImageZoom = () =>
 
       overlayImage.onload = () => {
         img.parentElement!.insertBefore(overlayContainer, img);
+        // Positioned once in the page: moveWithHover measures the overlay, which has no size before.
+        this.moveWithHover(img, e, overlay);
       };
 
       overlay.onclick = (event) => {
@@ -74,8 +76,6 @@ export const ImageZoom = () =>
       };
       overlay.onmousemove = (event) => this.moveWithHover(img, event, overlay);
       overlayContainer.onmouseleave = () => overlayContainer.remove();
-
-      this.moveWithHover(img, e, overlay);
     },
 
     moveWithHover(img, event, overlay) {
