@@ -34,6 +34,14 @@ $mainImageUrl = $mainImage ?
 
 $galleryOptionVideoLoop = $storeConfig->getStoreConfig('catalog/product_video/video_auto_restart') ?? false;
 
+/*
+ * Same setting as the desktop gallery (Magento_Catalog::product/view/gallery.phtml): keep both values equal.
+ * With object-contain the whole photo is shown in the frame; object-cover would crop it to fill the frame,
+ * which on a narrow, tall mobile frame hides most of a landscape or square photo.
+ */
+$isContain = true;
+$imageFitClass = $isContain ? 'object-contain' : 'object-cover';
+
 $product = $block->getProduct();
 $productName = $product->getName();
 if ($product) {
@@ -99,7 +107,7 @@ if ($product) {
                         <img
                             height="100%"
                             width="100%"
-                            class="max-h-full object-center object-cover size-full mix-blend-darken"
+                            class="max-h-full object-center <?= /* @noEscape */ $imageFitClass ?> size-full mix-blend-darken"
                             :src="src"
                             :alt="images[0].caption"
                             alt=""
@@ -110,7 +118,7 @@ if ($product) {
                             id="mobile-image"
                             height="100%"
                             width="100%"
-                            class="no-fade object-center object-cover size-full mix-blend-darken"
+                            class="no-fade object-center <?= /* @noEscape */ $imageFitClass ?> size-full mix-blend-darken"
                             :src="images[0].img"
                             :alt="images[0].caption"
                             alt=""
@@ -164,7 +172,7 @@ if ($product) {
                         <img
                             height="100%"
                             width="100%"
-                            class="no-fade object-center w-auto object-cover h-full mix-blend-darken"
+                            class="no-fade object-center w-auto <?= /* @noEscape */ $imageFitClass ?> h-full mix-blend-darken"
                             src="<?= $escaper->escapeUrl($mainImageUrl) ?>"
                             alt="<?= $escaper->escapeHtmlAttr(($mainImage ? $mainImage->getData('label') : '') ?: $productName) ?>"
                             fetchpriority="high"

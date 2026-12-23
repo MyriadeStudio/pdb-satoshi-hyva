@@ -79,20 +79,58 @@ export const ImageZoom = () =>
     },
 
     moveWithHover(img, event, overlay) {
-      // calculate mouse position
-      const ratio = img.height / img.width;
-      const container = (
-        event.currentTarget as HTMLElement
-      ).getBoundingClientRect();
+      /*
+       * The overlay covers the whole frame, but with object-contain the photo is centred in it and
+       * smaller than it (padding, and empty bands above and below a wide photo). The pointer position
+       * is therefore measured against the photo itself, as a fraction from 0 to 1, clamped so that a
+       * pointer over an empty band keeps the edge of the photo instead of pushing it out of the frame.
+       *
+       * A background-position of p% aligns the point at p% of the enlarged photo with the point at
+       * p% of the overlay. On an axis where the enlarged photo is larger than the overlay, this pans
+       * from one edge to the other as the pointer crosses the photo. On an axis where it is smaller
+       * (a very wide photo, enlarged, stays shorter than the frame), it is kept centred, where the
+       * photo itself is displayed.
+       */
+      const imageRect = img.getBoundingClientRect();
+      const zoomedWidth = img.width * ZOOM_RATIO;
+      // The background keeps the file's own proportions; the displayed box is the fallback while it loads.
+      const ratio = img.naturalWidth
+        ? img.naturalHeight / img.naturalWidth
+        : imageRect.height / imageRect.width;
+      const zoomedHeight = zoomedWidth * ratio;
+      const overlayRect = overlay.getBoundingClientRect();
 
-      const xPosition = event.clientX - container.left;
-      const yPosition = event.clientY - container.top;
-      const xPercent = `${xPosition / (img.clientWidth / 100)}%`;
-      const yPercent = `${yPosition / ((img.clientWidth * ratio) / 100)}%`;
+      const position = (
+        pointer: number,
+        imageStart: number,
+        imageSize: number,
+        zoomedSize: number,
+        overlaySize: number,
+      ) => {
+        if (zoomedSize <= overlaySize || imageSize <= 0) {
+          return 50;
+        }
+        const fraction = (pointer - imageStart) / imageSize;
+        return Math.min(Math.max(fraction, 0), 1) * 100;
+      };
 
-      // determine what to show in the frame
-      overlay.style.backgroundPosition = `${xPercent} ${yPercent}`;
-      overlay.style.backgroundSize = `${img.width * ZOOM_RATIO}px`;
+      const xPercent = position(
+        event.clientX,
+        imageRect.left,
+        imageRect.width,
+        zoomedWidth,
+        overlayRect.width,
+      );
+      const yPercent = position(
+        event.clientY,
+        imageRect.top,
+        imageRect.height,
+        zoomedHeight,
+        overlayRect.height,
+      );
+
+      overlay.style.backgroundPosition = `${xPercent}% ${yPercent}%`;
+      overlay.style.backgroundSize = `${zoomedWidth}px`;
     },
 
     onTouchStart(event) {
